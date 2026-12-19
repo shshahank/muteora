@@ -130,7 +130,7 @@ Once detection worked, the app was reworked for battery, looks and portability.
 
 **Battery**
 
-- Removed the foreground service, the broadcast receiver and all logging. The system keeps the listener bound; Muteora does work **only when Spotify's metadata changes**.
+- Removed the foreground service and broadcast receiver. Diagnostic logging is opt-in and asynchronous; normal playback work remains event-driven and occurs when Spotify metadata changes.
 - Duplicate events are ignored by comparing a small key (`id|title|artist|subtitle`) with the last one.
 - Status notification updates only when the status text actually changes.
 - `Muter` remembers in preferences when *it* muted the stream, and `recover()` undoes it on the next start. Without this, a crash during an ad would leave the phone silent.
@@ -189,6 +189,7 @@ Components:
 | `MuteoraListener.java` | Bound by Android via Notification access. Attaches to Spotify's `MediaController`, evaluates metadata, drives `Muter`, posts the optional notification. |
 | `Muter.java` | The only place that touches `AudioManager`. Idempotent, persists "muted by us", can recover after a crash. |
 | `MainActivity.java` | Settings screen: access status, notification switch, shortcuts. Contains no detection logic. |
+| `DebugLog.java` | Opt-in diagnostic logcat/file writer with a single background queue and two bounded log files. |
 | `AndroidManifest.xml` | Declares the listener service and the single `POST_NOTIFICATIONS` permission. No `INTERNET`. |
 
 ## 9. Tech stack and why

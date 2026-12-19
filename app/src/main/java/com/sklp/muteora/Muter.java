@@ -11,25 +11,60 @@ final class Muter {
     private static boolean muted = false;
 
     static synchronized void set(Context c, boolean mute) {
-        if (mute == muted) return;
+        set(c, mute, 0);
+    }
+
+    static synchronized void set(Context c, boolean mute, long metadataCallbackAt) {
+        boolean previous = muted;
+        DebugLog.log(c, "I", "Audio", mute ? "mute_requested" : "unmute_requested",
+                "internalBefore=" + previous + " internalAfter=" + mute
+                        + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
+        if (mute == muted) {
+            logAudioState(c, "operation_skipped", "reason=already_in_requested_state");
+            return;
+        }
         AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         try {
+            logAudioState(c, "operation_before", "");
             a.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
         } catch (SecurityException e) {
+            DebugLog.log(c, "E", "Audio", "operation_failed", "exception=" + e);
+            logAudioState(c, "operation_after", "callReturned=false" + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
             return;
         }
         muted = mute;
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         p.edit().putBoolean(KEY_MUTED, mute).apply();
+        logAudioState(c, "operation_after", "callReturned=true internal=" + muted
+                + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
     }
 
     /** If the process died while muted, undo it on the next start. */
     static synchronized void recover(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        DebugLog.log(c, "I", "Audio", "recovery_checked", "persistedMute=" + p.getBoolean(KEY_MUTED, false));
         if (p.getBoolean(KEY_MUTED, false)) {
             muted = true;
             set(c, false);
         }
+    }
+
+    private static void logAudioState(Context c, String event, String extra) {
+        try {
+            AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            DebugLog.log(c, "I", "Audio", event,
+                    "internal=" + muted + " streamMuted=" + a.isStreamMute(AudioManager.STREAM_MUSIC)
+                            + " volume=" + a.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            + " maxVolume=" + a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            + (extra.isEmpty() ? "" : " " + extra));
+        } catch (RuntimeException e) {
+            DebugLog.log(c, "E", "Audio", "state_read_failed", "exception=" + e);
+        }
+    }
+
+    private static String elapsed(long start, String label) {
+        return start == 0 ? "" : " " + label + "="
+                + Math.max(0, android.os.SystemClock.elapsedRealtime() - start);
     }
 }
