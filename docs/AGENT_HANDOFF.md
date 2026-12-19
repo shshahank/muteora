@@ -6,20 +6,24 @@ Muteora is a small Java Android app with no third-party runtime dependencies. `M
 
 Diagnostic logging is implemented in `DebugLog`. It is off by default, uses a single background executor for file operations, writes to the app's private `files/diagnostics.log`, and retains one rotated file (`diagnostics.log.1`). Each file is capped at 128 KiB. Enable it from the main screen, then use **View / export / clear diagnostic logs**. The view supports copy and share; clear removes both files. Logs persist through process and device restarts unless app data is cleared. No storage permission is needed.
 
+`Muter` tracks whether Muteora owns a mute in memory and in preferences. Before a mute request it checks `AudioManager.isStreamMute()`; it skips `ADJUST_MUTE` only if Android reports the stream already muted. If an owned stream is already unmuted when an unmute is requested, it clears the stale ownership without another audio call. It continues to avoid unmuting when Muteora did not claim the mute.
+
 Entries have local wall-clock timestamps to milliseconds, level, component, event, and state fields. The logger also emits enabled entries to Android logcat under `Muteora/<component>`. Metadata logs record which fields are present and the classification rule, never title, artist, album, media ID, or notification contents. Session package name is logged. Audio entries include Muteora's internal state, Android's `isStreamMute`, and current/maximum volume. Metadata elapsed time measures callback-to-classification and callback-to-audio-operation; it cannot measure time from the real-world start of an ad because Android does not expose that timestamp here.
 
 Important event names include `Service/created`, `listener_connected`, `listener_disconnected`, `destroyed`; `Session/discovered`, `attached`, `detached`, `reconnected`, `destroyed`, `discovery_failed`; `Metadata/callback`, `duplicate_ignored`, `classified`, `mute_dispatch`; and `Audio/mute_requested`, `unmute_requested`, `operation_before`, `operation_after`, `operation_failed`, `recovery_checked`.
 
 ## Completed tasks
 
-- Task 1: added opt-in diagnostics and controls. `./gradlew assembleDebug` succeeded; `./gradlew testDebugUnitTest` succeeded with `NO-SOURCE` because no unit tests exist. No connected-device checks were completed: the local ADB server could not start (`Operation not permitted`).
+- Task 1: added opt-in diagnostics and controls. `./gradlew assembleDebug` succeeded; `./gradlew testDebugUnitTest` succeeded with `NO-SOURCE` because no unit tests exist. No connected-device checks were completed during Task 1 because ADB could not start then.
+- Task 2: corrected the stale internal-state early return in `Muter`. Debug and signed release builds succeeded; the test task is `NO-SOURCE`. The signed release updated and launched on the connected Realme 6 Pro. Manual Spotify playback regression scenarios were not exercised.
 
 ## Known bugs and next task
 
-- The occasional delayed ad mute and the ad becoming audible after an app switch remain uninvestigated. Do not change detection, session selection, or audio behavior without a separate task.
-- Manual pause/resume of muted ads and ad-to-song unmute are reported as working on the Realme 6 Pro; this task did not retest them.
-- Next task: review collected logs for the two reported failures and identify a narrowly evidenced fix.
+- Source confirmed that repeated mute requests could return based only on Muteora's internal `muted` value, even if Android's actual stream mute state had changed. The supplied logs do not capture the exact audio-state transition, so they do not prove this caused the Realme 6 Pro report.
+- Delayed ad detection is still uninvestigated. Do not change detection or session selection without a separate task.
+- Manual pause/resume of muted ads and ad-to-song unmute remain reported working behaviors; they require on-device regression after this change.
+- Next task: complete the Task 2 playback regression on the Realme 6 Pro and export diagnostics if any case fails.
 
 ## Build and test
 
-Build with `./gradlew assembleDebug`. On-device checks remain needed for actual service callbacks, rotate/clear/export interactions, persistence across process restart, and audio-state observations. Rotation and write-failure handling were reviewed in source but not exercised at runtime. Do not claim those device checks passed unless performed.
+Build with `./gradlew assembleDebug`. Task 2 was built with both `assembleDebug` and `assembleRelease`; `testDebugUnitTest` completed with `NO-SOURCE`. The signed release was installed and `MainActivity` verified in the foreground. The ad pause/resume, ad-to-song, repeated-callback, volume-slider recovery, and service-restart audio scenarios remain untested on the phone.

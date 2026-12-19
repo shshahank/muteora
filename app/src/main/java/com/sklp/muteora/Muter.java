@@ -19,23 +19,42 @@ final class Muter {
         DebugLog.log(c, "I", "Audio", mute ? "mute_requested" : "unmute_requested",
                 "internalBefore=" + previous + " internalAfter=" + mute
                         + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
-        if (mute == muted) {
-            logAudioState(c, "operation_skipped", "reason=already_in_requested_state");
+
+        AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        if (!mute && !muted) {
+            logAudioState(c, "operation_skipped", "reason=not_muted_by_muteora");
             return;
         }
-        AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        Boolean actualBefore = readStreamMuted(a, c, "before");
+        if (mute && Boolean.TRUE.equals(actualBefore)) {
+            logAudioState(c, "operation_skipped", "reason=already_muted");
+            return;
+        }
+        if (!mute && Boolean.FALSE.equals(actualBefore)) {
+            // The stream is already audible, so clear our stale ownership without another audio call.
+            saveMutedState(c, false);
+            logAudioState(c, "operation_skipped", "reason=already_unmuted");
+            return;
+        }
+
         try {
             logAudioState(c, "operation_before", "");
             a.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
-        } catch (SecurityException e) {
+        } catch (RuntimeException e) {
             DebugLog.log(c, "E", "Audio", "operation_failed", "exception=" + e);
             logAudioState(c, "operation_after", "callReturned=false" + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
             return;
         }
-        muted = mute;
-        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        p.edit().putBoolean(KEY_MUTED, mute).apply();
+
+        Boolean actualAfter = readStreamMuted(a, c, "after");
+        if (actualAfter != null && actualAfter != mute) {
+            DebugLog.log(c, "E", "Audio", "operation_failed",
+                    "reason=stream_state_not_applied requestedMuted=" + mute + " actualMuted=" + actualAfter);
+            logAudioState(c, "operation_after", "callReturned=true stateApplied=false");
+            return;
+        }
+        saveMutedState(c, mute);
         logAudioState(c, "operation_after", "callReturned=true internal=" + muted
                 + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
     }
@@ -61,6 +80,21 @@ final class Muter {
         } catch (RuntimeException e) {
             DebugLog.log(c, "E", "Audio", "state_read_failed", "exception=" + e);
         }
+    }
+
+    private static Boolean readStreamMuted(AudioManager audio, Context c, String when) {
+        try {
+            return audio.isStreamMute(AudioManager.STREAM_MUSIC);
+        } catch (RuntimeException e) {
+            DebugLog.log(c, "E", "Audio", "state_read_failed", "when=" + when + " exception=" + e);
+            return null;
+        }
+    }
+
+    private static void saveMutedState(Context c, boolean value) {
+        muted = value;
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putBoolean(KEY_MUTED, value).apply();
     }
 
     private static String elapsed(long start, String label) {
