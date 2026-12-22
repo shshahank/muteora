@@ -26,8 +26,6 @@ import java.util.Locale;
  */
 public class MuteoraListener extends NotificationListenerService {
     static final String KEY_NOTIF = "show_notification";
-    static final String KEY_RESTORE_AUDIO_ON_AD_PAUSE = "restore_audio_on_ad_pause";
-    static final boolean DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE = true;
     private static final String CH = "status";
     private static final int NID = 1;
     private static final int CONTENT_UNKNOWN = 0;
@@ -63,7 +61,7 @@ public class MuteoraListener extends NotificationListenerService {
 
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
-            handlePlaybackState(state);
+            handlePlaybackState(state, SystemClock.elapsedRealtime());
         }
 
         @Override
@@ -77,16 +75,7 @@ public class MuteoraListener extends NotificationListenerService {
             list -> attach(list);
 
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
-            (p, k) -> {
-                if (KEY_NOTIF.equals(k)) {
-                    postStatus();
-                } else if (KEY_RESTORE_AUDIO_ON_AD_PAUSE.equals(k)) {
-                    boolean restore = p.getBoolean(KEY_RESTORE_AUDIO_ON_AD_PAUSE,
-                            DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE);
-                    DebugLog.log(this, "I", "Playback", "pause_preference_changed", "restoreAudio=" + restore);
-                    applyPlaybackDecision("pause_preference_changed");
-                }
-            };
+            (p, k) -> { if (KEY_NOTIF.equals(k)) postStatus(); };
 
     @Override
     public void onListenerConnected() {
@@ -188,7 +177,7 @@ public class MuteoraListener extends NotificationListenerService {
         DebugLog.log(this, "I", "Metadata", "initial_snapshot", "metadata=" + (spotify.getMetadata() != null));
         evaluate(spotify.getMetadata());
         PlaybackState currentPlayback = spotify.getPlaybackState();
-        if (currentPlayback != null) handlePlaybackState(currentPlayback);
+        if (currentPlayback != null) handlePlaybackState(currentPlayback, SystemClock.elapsedRealtime());
     }
 
     private void detach() {
@@ -252,29 +241,26 @@ public class MuteoraListener extends NotificationListenerService {
                     "source=metadata reason=normal_music_detected action=unmute");
             Muter.set(this, false, metadataCallbackAt);
         } else {
-            applyPlaybackDecision("metadata");
+            applyPlaybackDecision("metadata", metadataCallbackAt);
         }
         setStatus(ad ? "Ad playing - muted" : "Spotify playing");
     }
 
-    private void handlePlaybackState(PlaybackState state) {
+    private void handlePlaybackState(PlaybackState state, long callbackAt) {
         int previous = playbackState;
         playbackState = state == null ? PlaybackState.STATE_NONE : state.getState();
-        boolean restoreOnPause = getSharedPreferences(Muter.PREFS, MODE_PRIVATE)
-                .getBoolean(KEY_RESTORE_AUDIO_ON_AD_PAUSE, DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE);
         DebugLog.log(this, "I", "Playback", "state_changed",
                 "previous=" + playbackName(previous) + " current=" + playbackName(playbackState)
-                        + " content=" + contentName(contentClass) + " restoreAudioOnAdPause=" + restoreOnPause);
-        if (previous == PlaybackState.STATE_PAUSED && playbackState == PlaybackState.STATE_PLAYING
-                && contentClass == CONTENT_AD) {
-            DebugLog.log(this, "I", "Playback", "advertisement_resumed", "action=mute");
+                        + " content=" + contentName(contentClass));
+        if ((previous == PlaybackState.STATE_PAUSED || previous == PlaybackState.STATE_BUFFERING)
+                && playbackState == PlaybackState.STATE_PLAYING && contentClass == CONTENT_AD) {
+            DebugLog.log(this, "I", "Playback", "advertisement_resumed",
+                    "previous=" + playbackName(previous) + " action=mute");
         }
-        applyPlaybackDecision("playback_state");
+        applyPlaybackDecision("playback_state", callbackAt);
     }
 
-    private void applyPlaybackDecision(String source) {
-        boolean restoreOnPause = getSharedPreferences(Muter.PREFS, MODE_PRIVATE)
-                .getBoolean(KEY_RESTORE_AUDIO_ON_AD_PAUSE, DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE);
+    private void applyPlaybackDecision(String source, long callbackAt) {
         String reason;
         Boolean mute = null;
         if (contentClass == CONTENT_AD) {
@@ -282,8 +268,11 @@ public class MuteoraListener extends NotificationListenerService {
                 mute = true;
                 reason = "ad_playing";
             } else if (playbackState == PlaybackState.STATE_PAUSED) {
-                mute = !restoreOnPause;
-                reason = restoreOnPause ? "ad_paused_restore_audio" : "ad_paused_keep_muted";
+                mute = false;
+                reason = "ad_paused_restore_audio";
+            } else if (playbackState == PlaybackState.STATE_BUFFERING) {
+                mute = true;
+                reason = "ad_buffering_mute_early";
             } else if (playbackState == PlaybackState.STATE_STOPPED) {
                 mute = false;
                 reason = "ad_stopped_restore_audio";
@@ -303,9 +292,9 @@ public class MuteoraListener extends NotificationListenerService {
 
         DebugLog.log(this, "I", "Playback", "audio_decision",
                 "source=" + source + " reason=" + reason + " content=" + contentName(contentClass)
-                        + " state=" + playbackName(playbackState) + " restoreAudioOnAdPause=" + restoreOnPause
+                        + " state=" + playbackName(playbackState)
                         + " action=" + (mute == null ? "none" : mute ? "mute" : "unmute"));
-        if (mute != null) Muter.set(this, mute);
+        if (mute != null) Muter.set(this, mute, callbackAt);
     }
 
     private static String contentName(int content) {

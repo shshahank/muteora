@@ -14,11 +14,11 @@ final class Muter {
         set(c, mute, 0);
     }
 
-    static synchronized void set(Context c, boolean mute, long metadataCallbackAt) {
+    static synchronized void set(Context c, boolean mute, long eventAt) {
         boolean previous = muted;
         DebugLog.log(c, "I", "Audio", mute ? "mute_requested" : "unmute_requested",
                 "internalBefore=" + previous + " internalAfter=" + mute
-                        + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
+                        + elapsed(eventAt, "callbackToMuteRequestMs"));
 
         AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         if (!mute && !muted) {
@@ -27,36 +27,48 @@ final class Muter {
         }
         Boolean actualBefore = readStreamMuted(a, c, "before");
         if (mute && Boolean.TRUE.equals(actualBefore)) {
-            logAudioState(c, "operation_skipped", "reason=already_muted");
+            logAudioState(c, "operation_skipped", "reason=already_muted", actualBefore);
             return;
         }
         if (!mute && Boolean.FALSE.equals(actualBefore)) {
             // The stream is already audible, so clear our stale ownership without another audio call.
             saveMutedState(c, false);
-            logAudioState(c, "operation_skipped", "reason=already_unmuted");
+            logAudioState(c, "operation_skipped", "reason=already_unmuted", actualBefore);
             return;
         }
 
+        long audioCallAt = 0;
         try {
-            logAudioState(c, "operation_before", "");
+            logAudioState(c, "operation_before", "", actualBefore);
+            audioCallAt = android.os.SystemClock.elapsedRealtime();
             a.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
         } catch (RuntimeException e) {
-            DebugLog.log(c, "E", "Audio", "operation_failed", "exception=" + e);
-            logAudioState(c, "operation_after", "callReturned=false" + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
+            long callDuration = audioCallAt == 0 ? 0 : android.os.SystemClock.elapsedRealtime() - audioCallAt;
+            DebugLog.log(c, "E", "Audio", "operation_failed", "exception=" + e
+                    + " audioCallDurationMs=" + callDuration
+                    + elapsed(eventAt, "callbackToAudioCallFailureMs"));
+            logAudioState(c, "operation_after", "callReturned=false audioCallDurationMs=" + callDuration);
             return;
         }
+        long callDuration = android.os.SystemClock.elapsedRealtime() - audioCallAt;
+        DebugLog.log(c, "I", "Audio", "stream_adjust_returned",
+                "direction=" + (mute ? "mute" : "unmute") + " audioCallDurationMs=" + callDuration
+                        + elapsedAt(eventAt, audioCallAt, "callbackToAudioCallStartMs")
+                        + elapsed(eventAt, "callbackToAudioCallReturnMs"));
 
         Boolean actualAfter = readStreamMuted(a, c, "after");
         if (actualAfter != null && actualAfter != mute) {
             DebugLog.log(c, "E", "Audio", "operation_failed",
-                    "reason=stream_state_not_applied requestedMuted=" + mute + " actualMuted=" + actualAfter);
-            logAudioState(c, "operation_after", "callReturned=true stateApplied=false");
+                    "reason=stream_state_not_applied requestedMuted=" + mute + " actualMuted=" + actualAfter
+                            + " audioCallDurationMs=" + callDuration);
+            logAudioState(c, "operation_after", "callReturned=true stateApplied=false audioCallDurationMs=" + callDuration, actualAfter);
             return;
         }
         saveMutedState(c, mute);
         logAudioState(c, "operation_after", "callReturned=true internal=" + muted
-                + elapsed(metadataCallbackAt, "callbackToAudioOperationMs"));
+                + " audioCallDurationMs=" + callDuration
+                + elapsed(eventAt, "callbackToAudioCallReturnMs"), actualAfter);
     }
 
     /** If the process died while muted, undo it on the next start. */
@@ -70,10 +82,16 @@ final class Muter {
     }
 
     private static void logAudioState(Context c, String event, String extra) {
+        logAudioState(c, event, extra, null);
+    }
+
+    private static void logAudioState(Context c, String event, String extra, Boolean knownMuted) {
+        if (!DebugLog.isEnabled(c)) return;
         try {
             AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
             DebugLog.log(c, "I", "Audio", event,
-                    "internal=" + muted + " streamMuted=" + a.isStreamMute(AudioManager.STREAM_MUSIC)
+                    "internal=" + muted + " streamMuted=" + (knownMuted == null
+                            ? a.isStreamMute(AudioManager.STREAM_MUSIC) : knownMuted)
                             + " volume=" + a.getStreamVolume(AudioManager.STREAM_MUSIC)
                             + " maxVolume=" + a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                             + (extra.isEmpty() ? "" : " " + extra));
@@ -100,5 +118,9 @@ final class Muter {
     private static String elapsed(long start, String label) {
         return start == 0 ? "" : " " + label + "="
                 + Math.max(0, android.os.SystemClock.elapsedRealtime() - start);
+    }
+
+    private static String elapsedAt(long start, long end, String label) {
+        return start == 0 ? "" : " " + label + "=" + Math.max(0, end - start);
     }
 }

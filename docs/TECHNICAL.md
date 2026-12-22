@@ -92,8 +92,8 @@ Behaviour of the new design:
 
 1. User enables Notification access once.
 2. Android binds the listener service automatically (and re-binds after reboot or process death).
-3. The service finds Spotify's `MediaController` and registers a callback for **metadata changes only**.
-4. On each change it decides "ad or not" and mutes or unmutes.
+3. The service finds Spotify's `MediaController` and registers the existing callback for metadata and playback-state changes.
+4. Metadata determines whether content is an ad or normal music. Playback state controls AD pause, buffering, resume, and stop behavior. AD is muted while playing and proactively during buffering; paused/stopped ads restore audio. Normal metadata restores audio immediately, without waiting for a playback-state callback.
 
 This also removed the need for the foreground service and the broadcast receiver.
 
@@ -130,8 +130,8 @@ Once detection worked, the app was reworked for battery, looks and portability.
 
 **Battery**
 
-- Removed the foreground service and broadcast receiver. Diagnostic logging is opt-in and asynchronous; normal playback work remains event-driven and occurs when Spotify metadata changes.
-- Duplicate events are ignored by comparing a small key (`id|title|artist|subtitle`) with the last one.
+- Removed the foreground service and broadcast receiver. Diagnostic logging is opt-in and file writes are asynchronous; playback work remains event-driven on Spotify metadata and playback-state callbacks.
+- Duplicate metadata is ignored using a key covering every field used by ad classification (`id`, title, artist, subtitle, album artist and album).
 - Status notification updates only when the status text actually changes.
 - `Muter` remembers in preferences when *it* muted the stream, and `recover()` undoes it on the next start. Without this, a crash during an ad would leave the phone silent.
 - `requestRebind()` is used after an unexpected disconnect.
@@ -159,10 +159,14 @@ For publication the project was renamed **Muteora** and moved from the placehold
 ```mermaid
 flowchart LR
     S[Spotify app] -- publishes --> MS[(Android MediaSession)]
-    MS -- metadata change --> L[MuteoraListener<br/>NotificationListenerService]
-    L -- "is it an ad?" --> D{Detection rules}
+    MS -- metadata / playback-state change --> L[MuteoraListener<br/>NotificationListenerService]
+    L -- metadata --> D{Detection rules}
+    L -- playback state + classification --> P{Playback decision}
     D -- ad --> M[Muter.set true]
     D -- not ad --> U[Muter.set false]
+    P -- AD PLAYING / BUFFERING --> M
+    P -- AD PAUSED / STOPPED --> U
+    P -- NORMAL PLAYING --> U
     M --> A[AudioManager<br/>STREAM_MUSIC mute]
     U --> A
     L -. optional .-> N[Status notification]
@@ -174,9 +178,13 @@ State handling:
 ```mermaid
 stateDiagram-v2
     [*] --> Waiting: listener connected
-    Waiting --> Playing: Spotify session found, track
-    Playing --> AdMuted: metadata looks like an ad
-    AdMuted --> Playing: metadata is a track again
+    Waiting --> Playing: Spotify session found, normal metadata
+    Waiting --> AdMuted: AD and PLAYING or BUFFERING
+    Playing --> AdMuted: AD and PLAYING or BUFFERING
+    AdMuted --> AdPaused: AD and PAUSED or STOPPED, audio restored
+    AdPaused --> AdMuted: AD and BUFFERING or PLAYING
+    AdMuted --> Playing: NORMAL metadata, restore immediately
+    AdPaused --> Playing: NORMAL metadata, restore immediately
     Playing --> Waiting: Spotify session ends
     AdMuted --> Waiting: Spotify session ends (unmute)
     Waiting --> [*]: access revoked (unmute, cancel notification)
