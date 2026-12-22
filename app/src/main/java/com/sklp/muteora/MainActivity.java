@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private float d;
     private SharedPreferences prefs;
     private TextView access;
+    private Button pauseBehavior;
 
     private int dp(int v) { return Math.round(v * d); }
 
@@ -89,6 +90,10 @@ public class MainActivity extends Activity {
             if (on) askNotificationPermission();
         });
         col.addView(sw, lp(16));
+
+        pauseBehavior = button("", v -> chooseAdPauseBehavior());
+        updatePauseBehaviorButton();
+        col.addView(pauseBehavior, lp(10));
 
         Switch diagnostics = new Switch(this);
         diagnostics.setText("Enable diagnostic logging");
@@ -194,6 +199,31 @@ public class MainActivity extends Activity {
         });
         dialog.show();
         DebugLog.read(this, logs -> content.setText(logs.isEmpty() ? "No logs collected." : logs));
+    }
+
+    private void chooseAdPauseBehavior() {
+        String[] options = {
+                "Restore audio when advertisement pauses",
+                "Keep global media muted"
+        };
+        boolean restore = prefs.getBoolean(MuteoraListener.KEY_RESTORE_AUDIO_ON_AD_PAUSE,
+                MuteoraListener.DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE);
+        new AlertDialog.Builder(this)
+                .setTitle("Advertisement paused behaviour")
+                .setSingleChoiceItems(options, restore ? 0 : 1, (dialog, which) -> {
+                    prefs.edit().putBoolean(MuteoraListener.KEY_RESTORE_AUDIO_ON_AD_PAUSE, which == 0).apply();
+                    updatePauseBehaviorButton();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void updatePauseBehaviorButton() {
+        boolean restore = prefs.getBoolean(MuteoraListener.KEY_RESTORE_AUDIO_ON_AD_PAUSE,
+                MuteoraListener.DEFAULT_RESTORE_AUDIO_ON_AD_PAUSE);
+        pauseBehavior.setText("Advertisement paused behaviour\n"
+                + (restore ? "Restore audio when paused" : "Keep global media muted"));
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {
