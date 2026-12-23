@@ -27,6 +27,7 @@ import java.util.Locale;
 public class MuteoraListener extends NotificationListenerService {
     static final String KEY_NOTIF = "show_notification";
     private static final String CH = "status";
+    private static final String METADATA_KEY_ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT";
     private static final int NID = 1;
     private static final int CONTENT_UNKNOWN = 0;
     private static final int CONTENT_AD = 1;
@@ -55,7 +56,7 @@ public class MuteoraListener extends NotificationListenerService {
         @Override
         public void onMetadataChanged(MediaMetadata m) {
             metadataCallbackAt = SystemClock.elapsedRealtime();
-            DebugLog.log(MuteoraListener.this, "I", "Metadata", "callback", "metadata=" + (m != null));
+            DebugLog.log("I", "Metadata", "callback", "metadata=" + (m != null));
             evaluate(m);
         }
 
@@ -66,7 +67,7 @@ public class MuteoraListener extends NotificationListenerService {
 
         @Override
         public void onSessionDestroyed() {
-            DebugLog.log(MuteoraListener.this, "W", "Session", "destroyed", "");
+            DebugLog.log("W", "Session", "destroyed", "");
             refreshSessions();
         }
     };
@@ -79,16 +80,24 @@ public class MuteoraListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
-        DebugLog.log(this, "I", "Service", "listener_connected", "");
-        getSharedPreferences(Muter.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
+        DebugLog.log("I", "Service", "listener_connected", "");
+        SharedPreferences prefs = getSharedPreferences(Muter.PREFS, MODE_PRIVATE);
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener);
         Muter.recover(this);
         msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
         me = new ComponentName(this, MuteoraListener.class);
         try {
+            if (msm == null) {
+                DebugLog.log("E", "Session", "discovery_failed", "reason=manager_unavailable");
+                postStatus();
+                return;
+            }
+            msm.removeOnActiveSessionsChangedListener(sessionsListener);
             msm.addOnActiveSessionsChangedListener(sessionsListener, me);
             attach(msm.getActiveSessions(me));
-        } catch (SecurityException e) {
-            DebugLog.log(this, "E", "Session", "discovery_failed", "exception=" + e);
+        } catch (RuntimeException e) {
+            DebugLog.log("E", "Session", "discovery_failed", "exception=" + e);
         }
         postStatus();
     }
@@ -96,36 +105,46 @@ public class MuteoraListener extends NotificationListenerService {
     @Override
     public void onCreate() {
         super.onCreate();
-        DebugLog.log(this, "I", "Service", "created", "");
+        DebugLog.log("I", "Service", "created", "");
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        DebugLog.log(this, "I", "Service", "started", "startId=" + startId + " flags=" + flags);
+        DebugLog.log("I", "Service", "started", "startId=" + startId + " flags=" + flags);
         return super.onStartCommand(intent, flags, startId);
     }
 
     @Override
     public void onListenerDisconnected() {
-        DebugLog.log(this, "W", "Service", "listener_disconnected", "");
-        try { msm.removeOnActiveSessionsChangedListener(sessionsListener); } catch (Exception ignored) { }
-        getSharedPreferences(Muter.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener);
-        detach();
+        DebugLog.log("W", "Service", "listener_disconnected", "");
+        cleanupMonitoring();
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NID);
         if (Build.VERSION.SDK_INT >= 24) {
             try {
                 requestRebind(new ComponentName(this, MuteoraListener.class));
-                DebugLog.log(this, "I", "Service", "rebind_requested", "");
+                DebugLog.log("I", "Service", "rebind_requested", "");
             } catch (Exception e) {
-                DebugLog.log(this, "E", "Service", "rebind_failed", "exception=" + e);
+                DebugLog.log("E", "Service", "rebind_failed", "exception=" + e);
             }
         }
     }
 
     @Override
     public void onDestroy() {
-        DebugLog.log(this, "W", "Service", "destroyed", "");
+        DebugLog.log("W", "Service", "destroyed", "");
+        cleanupMonitoring();
         super.onDestroy();
+    }
+
+    private void cleanupMonitoring() {
+        if (msm != null) {
+            try { msm.removeOnActiveSessionsChangedListener(sessionsListener); }
+            catch (RuntimeException ignored) { }
+        }
+        getSharedPreferences(Muter.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener);
+        detach();
+        msm = null;
+        me = null;
     }
 
     /**
@@ -136,14 +155,14 @@ public class MuteoraListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (spotify == null && msm != null && sbn != null && isSpotify(sbn.getPackageName())) {
-            DebugLog.log(this, "I", "Session", "spotify_notification_seen", "refreshing=true");
+            DebugLog.log("I", "Session", "spotify_notification_seen", "refreshing=true");
             refreshSessions();
         }
     }
 
     private void refreshSessions() {
         try { attach(msm.getActiveSessions(me)); }
-        catch (Exception e) { DebugLog.log(this, "E", "Session", "refresh_failed", "exception=" + e); }
+        catch (Exception e) { DebugLog.log("E", "Session", "refresh_failed", "exception=" + e); }
     }
 
     private void attach(List<MediaController> list) {
@@ -156,25 +175,25 @@ public class MuteoraListener extends NotificationListenerService {
         if (found == null) {
             boolean wasAttached = spotify != null;
             detach();
-            if (wasAttached) DebugLog.log(this, "I", "Session", "detached", "reason=not_found");
+            if (wasAttached) DebugLog.log("I", "Session", "detached", "reason=not_found");
             setStatus("Waiting for Spotify");
             return;
         }
         if (spotify != null && spotify.getSessionToken().equals(found.getSessionToken())) return;
         boolean reconnect = spotify != null;
-        DebugLog.log(this, "I", "Session", "discovered", "package=" + found.getPackageName());
+        DebugLog.log("I", "Session", "discovered", "package=" + found.getPackageName());
         if (spotify != null) {
             spotify.unregisterCallback(cb);
-            DebugLog.log(this, "I", "Session", "detached", "reason=replaced");
+            DebugLog.log("I", "Session", "detached", "reason=replaced");
         }
         contentClass = CONTENT_UNKNOWN;
         playbackState = PlaybackState.STATE_NONE;
         lastKey = "";
         spotify = found;
         spotify.registerCallback(cb);
-        DebugLog.log(this, "I", "Session", reconnect ? "reconnected" : "attached", "package=" + found.getPackageName());
+        DebugLog.log("I", "Session", reconnect ? "reconnected" : "attached", "package=" + found.getPackageName());
         metadataCallbackAt = SystemClock.elapsedRealtime();
-        DebugLog.log(this, "I", "Metadata", "initial_snapshot", "metadata=" + (spotify.getMetadata() != null));
+        DebugLog.log("I", "Metadata", "initial_snapshot", "metadata=" + (spotify.getMetadata() != null));
         evaluate(spotify.getMetadata());
         PlaybackState currentPlayback = spotify.getPlaybackState();
         if (currentPlayback != null) handlePlaybackState(currentPlayback, SystemClock.elapsedRealtime());
@@ -184,7 +203,7 @@ public class MuteoraListener extends NotificationListenerService {
         if (spotify != null) {
             spotify.unregisterCallback(cb);
             spotify = null;
-            DebugLog.log(this, "I", "Session", "detached", "reason=cleanup");
+            DebugLog.log("I", "Session", "detached", "reason=cleanup");
         }
         lastKey = "";
         contentClass = CONTENT_UNKNOWN;
@@ -199,9 +218,13 @@ public class MuteoraListener extends NotificationListenerService {
 
     private void evaluate(MediaMetadata m) {
         if (m == null) {
-            DebugLog.log(this, "W", "Metadata", "ignored", "reason=null_metadata");
+            DebugLog.log("W", "Metadata", "ignored", "reason=null_metadata");
             return;
         }
+        boolean advertisementFlagPresent = m.containsKey(METADATA_KEY_ADVERTISEMENT);
+        long advertisementFlagValue = advertisementFlagPresent ? m.getLong(METADATA_KEY_ADVERTISEMENT) : 0;
+        String advertisementFlagDetails = "advertisement_flag_present=" + advertisementFlagPresent
+                + (advertisementFlagPresent ? " advertisement_flag_value=" + advertisementFlagValue : "");
         String id = str(m, MediaMetadata.METADATA_KEY_MEDIA_ID);
         String title = str(m, MediaMetadata.METADATA_KEY_TITLE);
         String artist = str(m, MediaMetadata.METADATA_KEY_ARTIST);
@@ -209,35 +232,39 @@ public class MuteoraListener extends NotificationListenerService {
         String albumArtist = str(m, MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
         String album = str(m, MediaMetadata.METADATA_KEY_ALBUM);
 
-        String key = id + "|" + title + "|" + artist + "|" + subtitle + "|" + albumArtist + "|" + album;
+        String key = id + "|" + title + "|" + artist + "|" + subtitle + "|" + albumArtist + "|" + album
+                + "|advertisement_flag_present=" + advertisementFlagPresent
+                + "|advertisement_flag_value=" + (advertisementFlagPresent ? advertisementFlagValue : "unknown");
         boolean hasId = !id.isEmpty(), hasTitle = !title.isEmpty(), hasArtist = !artist.isEmpty();
         if (key.equals(lastKey)) {
-            DebugLog.log(this, "I", "Metadata", "duplicate_ignored",
+            DebugLog.log("I", "Metadata", "duplicate_ignored",
                     "id=" + hasId + " title=" + hasTitle + " artist=" + hasArtist);
             return;   // nothing changed -> do no work
         }
         lastKey = key;
 
-        String reason = id.startsWith("spotify:ad") || id.contains(":ad:") ? "media_id"
+        String reason = advertisementFlagPresent && advertisementFlagValue != 0 ? "advertisement_flag"
+                : id.startsWith("spotify:ad") || id.contains(":ad:") ? "media_id"
                 : startsAd(artist) ? "artist_prefix" : startsAd(subtitle) ? "subtitle_prefix"
                 : startsAd(albumArtist) ? "album_artist_prefix" : startsAd(album) ? "album_prefix"
-                : title.isEmpty() && artist.isEmpty() ? "title_and_artist_empty" : "no_ad_rule_matched";
+                : "no_ad_rule_matched";
         boolean ad = !"no_ad_rule_matched".equals(reason);
+        DebugLog.log("I", "Metadata", "advertisement_flag", advertisementFlagDetails);
         int previousClass = contentClass;
         contentClass = ad ? CONTENT_AD : CONTENT_NORMAL;
-        DebugLog.log(this, "I", "Metadata", "content_classification",
+        DebugLog.log("I", "Metadata", "content_classification",
                 "previous=" + contentName(previousClass) + " current=" + contentName(contentClass)
                         + " reason=" + reason + " playback=" + playbackName(playbackState));
-        DebugLog.log(this, "I", "Metadata", "classified",
+        DebugLog.log("I", "Metadata", "classified",
                 "ad=" + ad + " reason=" + reason + " id=" + hasId + " title=" + hasTitle
                         + " artist=" + hasArtist + " subtitle=" + !subtitle.isEmpty()
                         + " albumArtist=" + !albumArtist.isEmpty() + " album=" + !album.isEmpty()
                         + " callbackToDetectionMs=" + Math.max(0, SystemClock.elapsedRealtime() - metadataCallbackAt));
 
         if (!ad) {
-            DebugLog.log(this, "I", "Playback", "normal_music_detected",
+            DebugLog.log("I", "Playback", "normal_music_detected",
                     "previous=" + contentName(previousClass) + " action=restore_immediately");
-            DebugLog.log(this, "I", "Playback", "audio_decision",
+            DebugLog.log("I", "Playback", "audio_decision",
                     "source=metadata reason=normal_music_detected action=unmute");
             Muter.set(this, false, metadataCallbackAt);
         } else {
@@ -249,12 +276,12 @@ public class MuteoraListener extends NotificationListenerService {
     private void handlePlaybackState(PlaybackState state, long callbackAt) {
         int previous = playbackState;
         playbackState = state == null ? PlaybackState.STATE_NONE : state.getState();
-        DebugLog.log(this, "I", "Playback", "state_changed",
+        DebugLog.log("I", "Playback", "state_changed",
                 "previous=" + playbackName(previous) + " current=" + playbackName(playbackState)
                         + " content=" + contentName(contentClass));
         if ((previous == PlaybackState.STATE_PAUSED || previous == PlaybackState.STATE_BUFFERING)
                 && playbackState == PlaybackState.STATE_PLAYING && contentClass == CONTENT_AD) {
-            DebugLog.log(this, "I", "Playback", "advertisement_resumed",
+            DebugLog.log("I", "Playback", "advertisement_resumed",
                     "previous=" + playbackName(previous) + " action=mute");
         }
         applyPlaybackDecision("playback_state", callbackAt);
@@ -290,7 +317,7 @@ public class MuteoraListener extends NotificationListenerService {
             reason = "unknown_content_no_change";
         }
 
-        DebugLog.log(this, "I", "Playback", "audio_decision",
+        DebugLog.log("I", "Playback", "audio_decision",
                 "source=" + source + " reason=" + reason + " content=" + contentName(contentClass)
                         + " state=" + playbackName(playbackState)
                         + " action=" + (mute == null ? "none" : mute ? "mute" : "unmute"));

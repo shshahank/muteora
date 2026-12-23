@@ -2,10 +2,7 @@ package com.sklp.muteora;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -90,21 +87,10 @@ public class MainActivity extends Activity {
         });
         col.addView(sw, lp(16));
 
-        Switch diagnostics = new Switch(this);
-        diagnostics.setText("Enable diagnostic logging");
-        diagnostics.setTextColor(TXT);
-        diagnostics.setTextSize(15);
-        diagnostics.setChecked(DebugLog.isEnabled(this));
-        diagnostics.setPadding(dp(4), dp(8), dp(4), dp(8));
-        diagnostics.setOnCheckedChangeListener((v, on) ->
-                prefs.edit().putBoolean(DebugLog.KEY_ENABLED, on).apply());
-        col.addView(diagnostics, lp(8));
-        col.addView(button("View / export / clear diagnostic logs", v -> showDiagnostics()), lp(4));
-
         col.addView(button("Notification access", v -> openAccessSettings()), lp(12));
         col.addView(button("Battery settings", v -> openBatterySettings()), lp(10));
 
-        TextView footer = text("Made by SKLP", 11, SUB, false);
+        TextView footer = text("Made by SHSHAHAИK", 11, SUB, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(8), 0, dp(14));
 
@@ -155,45 +141,6 @@ public class MainActivity extends Activity {
     private void openAppDetails() {
         startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + getPackageName())));
-    }
-
-    private void showDiagnostics() {
-        TextView content = text("Loading logs…", 12, TXT, false);
-        content.setTextIsSelectable(true);
-        content.setPadding(dp(12), dp(10), dp(12), dp(10));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Diagnostic logs")
-                .setView(scroll)
-                .setPositiveButton("Copy", null)
-                .setNeutralButton("Share", null)
-                .setNegativeButton("Clear", null)
-                .create();
-        dialog.setOnShowListener(ignored -> {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String logs = content.getText().toString();
-                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(ClipData.newPlainText("Muteora diagnostic logs", logs));
-            });
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                String logs = content.getText().toString();
-                Intent share = new Intent(Intent.ACTION_SEND);
-                share.setType("text/plain");
-                share.putExtra(Intent.EXTRA_SUBJECT, "Muteora diagnostic logs");
-                share.putExtra(Intent.EXTRA_TEXT, logs);
-                startActivity(Intent.createChooser(share, "Export diagnostic logs"));
-            });
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
-                    new AlertDialog.Builder(this)
-                            .setMessage("Clear all collected diagnostic logs?")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Clear", (d, which) -> {
-                                DebugLog.clear(this, () -> content.setText("No logs collected."));
-                            }).show());
-        });
-        dialog.show();
-        DebugLog.read(this, logs -> content.setText(logs.isEmpty() ? "No logs collected." : logs));
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {

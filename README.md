@@ -31,7 +31,7 @@ For the full story, including the approaches that did not work, see [docs/TECHNI
 
 ## Download
 
-- **Latest APK:** [`releases/Muteora-v1.0.0.apk`](releases/Muteora-v1.0.0.apk) (also attached to the [GitHub Releases](https://github.com/your-github-username/Muteora/releases) page)
+- **Latest APK:** [`releases/Muteora-v1.0.0.apk`](releases/Muteora-v1.0.0.apk) (also attached to the [GitHub Releases](https://github.com/shshahank/muteora/releases) page)
 - **Checksum:** [`releases/SHA256SUMS.txt`](releases/SHA256SUMS.txt)
 
 Verify the download before installing:
@@ -127,7 +127,7 @@ You can verify all of this in [`AndroidManifest.xml`](app/src/main/AndroidManife
 Requirements: **JDK 17 or newer** (developed with JDK 25) and the Android SDK with **platform 37.1** and **build-tools 37.0.0**.
 
 ```bash
-git clone https://github.com/your-github-username/Muteora.git
+git clone https://github.com/shshahank/muteora.git
 cd Muteora
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties    # path to your Android SDK
 ./gradlew assembleDebug
@@ -163,8 +163,8 @@ Bug reports, device test results and pull requests are welcome. See [CONTRIBUTIN
 
 ## License
 
-[MIT](LICENSE) © 2026 SKLP
+[MIT](LICENSE) © 2026 SHSHAHAИK
 
 ---
 
-<sub>Made by SKLP</sub>
+<sub>Made by SHSHAHAИK</sub>

@@ -1,34 +1,63 @@
 # Muteora agent handoff
 
-## Current architecture
+## Current implementation
 
-Muteora is a small Java Android app with no third-party runtime dependencies. `MuteoraListener` is an event-driven `NotificationListenerService`; it discovers Spotify media sessions and observes metadata and playback-state callbacks on the selected `MediaController`. Metadata sets the content classification (`AD`, `NORMAL`, or `UNKNOWN`); playback state drives pause/resume behavior. `Muter` is the only class that changes `STREAM_MUSIC` mute state. `MainActivity` provides the single programmatic settings screen.
+Muteora is a small Java Android app with no third-party runtime dependencies. `MuteoraListener` observes Spotify media-session metadata and playback state through a `NotificationListenerService`; `Muter` is the only class that changes `STREAM_MUSIC` mute state.
 
-Diagnostic logging is implemented in `DebugLog`. It is off by default, uses a single background executor for file operations, writes to the app's private `files/diagnostics.log`, and retains one rotated file (`diagnostics.log.1`). Each file is capped at 128 KiB. Enable it from the main screen, then use **View / export / clear diagnostic logs**. The view supports copy and share; clear removes both files. Logs persist through process and device restarts unless app data is cleared. No storage permission is needed.
+Advertisement classification reads `android.media.metadata.ADVERTISEMENT` once for each non-null metadata object. A present non-zero value identifies an advertisement with priority over the existing media-ID and localized text-prefix fallback rules. A zero or missing flag falls through to those rules; missing is not treated as explicit zero. Duplicate suppression includes the flag's presence and value. Empty title and artist alone do not identify an ad.
 
-`Muter` tracks whether Muteora owns a mute in memory and in preferences. Before a mute request it checks `AudioManager.isStreamMute()`; it skips `ADJUST_MUTE` only if Android reports the stream already muted. If an owned stream is already unmuted when an unmute is requested, it clears the stale ownership without another audio call. It continues to avoid unmuting when Muteora did not claim the mute.
+For AD, PLAYING and BUFFERING request mute; PAUSED and STOPPED restore global media audio. NORMAL metadata restores audio immediately, and NORMAL PLAYING also ensures restoration. UNKNOWN content makes no playback-driven audio changes. Mute ownership is tracked in memory and preferences; Muteora does not unmute when it did not own the mute. It checks Android's stream state before changing it and recovers an owned mute on service start.
 
-For AD content, PLAYING and BUFFERING request mute; PAUSED and STOPPED restore global media audio. NORMAL metadata restores audio immediately and NORMAL PLAYING also ensures restoration. UNKNOWN content makes no playback-driven audio changes. Spotify resume reasserts the ad mute, including direct PAUSED-to-PLAYING transitions.
+Developer diagnostics are Logcat-only. In-app diagnostic controls, private log storage, viewing, copy, and export were removed. Capture with:
 
-Entries have local wall-clock timestamps to milliseconds, level, component, event, and state fields. The logger also emits enabled entries to Android logcat under `Muteora/<component>`. Metadata logs record which fields are present and the classification rule, never title, artist, album, media ID, or notification contents. Session package name is logged. Audio entries include Muteora's internal state, Android's `isStreamMute`, and current/maximum volume. Timing fields separate callback-to-mute-request, callback-to-audio-call start/return, and the measured `adjustStreamVolume()` call duration. They do not reveal when Spotify audio became audible.
+```bash
+adb logcat -c && adb logcat -v threadtime -s Muteora/Service Muteora/Session Muteora/Metadata Muteora/Playback Muteora/Audio > ~/muteora-debug.txt
+```
 
-Important event names include `Service/created`, `listener_connected`, `listener_disconnected`, `destroyed`; `Session/discovered`, `attached`, `detached`, `reconnected`, `destroyed`, `discovery_failed`; `Metadata/callback`, `duplicate_ignored`, `content_classification`, `classified`; `Playback/state_changed`, `advertisement_resumed`, `normal_music_detected`, `audio_decision`; and `Audio/mute_requested`, `unmute_requested`, `operation_before`, `operation_after`, `stream_adjust_returned`, `operation_failed`, `recovery_checked`.
+Logs include classification reason and event timing, but not media titles, artists, albums, raw media IDs, or notification contents.
 
-## Completed tasks
+## Audio latency investigation
 
-- Task 1: added opt-in diagnostics and controls. `./gradlew assembleDebug` succeeded; `./gradlew testDebugUnitTest` succeeded with `NO-SOURCE` because no unit tests exist. No connected-device checks were completed during Task 1 because ADB could not start then.
-- Task 2: corrected the stale internal-state early return in `Muter`. Debug and signed release builds succeeded; the test task is `NO-SOURCE`. The signed release updated and launched on the connected Realme 6 Pro. Manual Spotify playback regression scenarios were not exercised.
-- Task 3: added playback-state monitoring to the selected Spotify controller and immediate normal-metadata restoration. The earlier optional pause setting was removed in the resume-optimization task in favor of fixed restore-on-pause behavior. `./gradlew testDebugUnitTest assembleDebug` succeeded; the test task is `NO-SOURCE`.
-- Resume optimization: mute now begins during AD BUFFERING as well as PLAYING; normal metadata still restores audio immediately. Added monotonic callback/request/audio-call timing and avoided diagnostic audio-state queries when logging is disabled. Removed paused-ad preference selection and corrected the workflow badge. Debug and signed release builds succeeded; the signed release was installed and foregrounded on the Realme 6 Pro. Live logs contained NORMAL/PAUSED and repeated callbacks only; no AD events were available for timing.
+The investigation and a focused cleanup are complete. `Muter` reuses the existing pre-operation `isStreamMute()` result in its diagnostic event instead of making a second state query and fetching volume values before the audio call. This removes redundant work without changing the audio API or ownership behavior.
 
-## Known bugs and next task
+The latest Realme RMX2061 capture measured AD PAUSED→PLAYING mute request in the callback's displayed millisecond; the audio call began 2 ms after callback and lasted 93 ms, with Android state observed muted 96 ms after callback. On AD→NORMAL, classification took 1 ms after metadata callback, unmute was requested 2 ms after callback, and the audio call lasted 166 ms (return 169 ms after callback; state observed at 171 ms). The earlier unmute call measured 168 ms, so no restoration speedup is demonstrated. Earlier traces showed AD BUFFERING and PLAYING requests promptly handled while Android already reported muted.
 
-- Source confirmed that repeated mute requests could return based only on Muteora's internal `muted` value, even if Android's actual stream mute state had changed. The supplied logs do not capture the exact audio-state transition, so they do not prove this caused the Realme 6 Pro report.
-- Delayed ad detection is still uninvestigated. Do not change detection or session selection without a separate task.
-- Manual pause/resume of muted ads and ad-to-song unmute remain reported working behaviors; they require on-device regression after this change.
-- A few milliseconds of audio were reported on ad resume. The supplied logs do not show when audible playback starts. No post-change ad-resume measurements are recorded because no AD callback occurred during the device capture.
-- Next task: repeat Spotify ad pause/resume and song-transition tests when an ad is available; export diagnostics if any case fails.
+These timings describe callback processing, API execution, and Android state queries. Spotify's internal transition time is not observable in these logs, so callback delivery latency cannot be measured. API return and `isStreamMute()` do not establish audible onset. Callback arrival after Spotify begins output and system scheduling/audio-pipeline delay remain plausible causes of leakage, but current evidence cannot distinguish them. No further audio optimization is justified without new evidence; use an external audio recording to establish acoustic latency before proposing another change.
 
-## Build and test
+## Historical decisions
 
-`./gradlew testDebugUnitTest assembleDebug assembleRelease` succeeded; the unit-test task reported `NO-SOURCE`. The signed release installed and launched. Live device logs confirmed duplicate NORMAL metadata callbacks and NORMAL PAUSED-to-PLAYING decisions; observed callback-to-request values were 0–2 ms and audio operations were skipped because Muteora did not own a mute. No AD/BUFFERING event occurred, so resume behavior and audible leakage remain unverified. Keep callback, mute-request, and audio-call timings separate from audible playback timing; `AudioManager` state alone does not prove when Spotify audio became audible.
+- Spotify's broadcast path was abandoned after device logs showed advertisements missing from the broadcasts.
+- The selected MediaSession path requires Notification access and supports metadata and playback-state callbacks without polling.
+- A physical-device capture established Spotify flag values of `0` for normal music and `1` for advertisements. The framework SDK has no public constant for this metadata key, so the implementation uses its literal string.
+- AD BUFFERING was added as an early mute opportunity, while NORMAL metadata restores audio immediately. The trace cannot prove that Spotify always sends BUFFERING before audible output.
+- The original opt-in diagnostic file feature was removed in favor of direct Logcat diagnostics.
+
+## Validation and remaining work
+
+The previous validation environment initially could not access its Gradle cache or network. After using the existing cache, `./gradlew testDebugUnitTest assembleDebug` succeeded; unit tests reported `NO-SOURCE`. The debug APK was installed and exercised on the RMX2061, and `git diff --check` passed. Release validation was not completed in this pass. Rerun the requested Gradle validation locally before release preparation, with the configured signing keystore available if validating a signed release.
+
+Physical-device acoustic verification remains open: capture Spotify transitions alongside external audio recording to establish when sound actually starts and returns. Do not infer audible latency from Logcat timestamps or Android mute state alone.
+
+## Reliability and resource review (2026-12-23)
+
+The persisted `muted_by_app` preference survives process death, but `recover()` can only infer ownership from Muteora's previous request. Android exposes stream mute state, not which app or user caused it; therefore a user mute made while Muteora owns a mute cannot be distinguished after restart. The implementation does not add a new unconditional startup unmute. Existing recovery remains a known limitation requiring device validation.
+
+`onListenerDisconnected()` already unregisters the active-session listener and preference listener, detaches the controller, and requests the platform rebind. `onDestroy()` previously did not run that cleanup. It now shares the same cleanup path, and repeated `onListenerConnected()` removes any prior active-session listener before registration. Controller replacement already unregisters the old callback before attaching the new one. No polling, timer, service, dependency, or persistence mechanism was added.
+
+At the time of this earlier review, `adb devices -l` could not start the ADB daemon (`could not install *smartsocket* listener: Operation not permitted`), and the Gradle wrapper could not access its distribution lock because the Gradle cache was read-only. Those earlier limitations were superseded by the physical-device lifecycle validation below; they do not describe this latest validation pass. No before/after RAM, CPU, or battery measurements were collected.
+
+## Realme lifecycle validation (2026-12-23)
+
+Physical-device checks were run on RMX2061 / Android 11 (API 30), with Spotify publishing a normal PLAYING session. Initial media stream state was unmuted at volume 8/16. Notification access was enabled at the end of testing, Spotify and Muteora remained installed, and no app data was cleared. The filtered Muteora capture was reviewed locally; raw device captures are not included in the public repository.
+
+| Scenario | Result | Evidence |
+|---|---|---|
+| Disable/re-enable listener access during normal music | Pass | Android removed and restored Muteora in live listeners. Logs showed `listener_disconnected`, `rebind_requested`, `listener_connected`, Spotify attach, NORMAL metadata, and PLAYING. Stream stayed unmuted at volume 8. |
+| Repeat disconnect/reconnect | Pass for three additional cycles | Each cycle logged service destruction/disconnection, one rebind request, service creation/connection, and Spotify attach. No `discovery_failed`, `refresh_failed`, or crash indication appeared in the Muteora capture. Volume remained 8 and unmuted. |
+| Spotify session replacement during normal playback | Pass | Force-stopping and relaunching Spotify produced a new session. Muteora logged old session destruction/detachment and a new Spotify attach, then evaluated current metadata and playback state. |
+| Spotify session replacement during an advertisement | Pass | During an observed advertisement, Spotify session replacement detached the old session, restored audio, and attached the new session. |
+| Crash recovery while Muteora owned mute | Pass | After a crash while Muteora owned mute, recovery restored audio. |
+| Spotify notification disabled while Muteora continued working | Observed working | Muteora continued responding while Spotify's notification was disabled. This was not a test of listener access revocation. |
+| Reconnect while an ad is still playing after disabling Muteora Notification access | Not tested | Reconnect cycles were performed during normal music. No ad was active during those access reconnect cycles. |
+
+The filtered capture contains frequent Spotify playback callbacks, including repeated BUFFERING and PLAYING notifications. The listener handled these events; no repeated mute API calls occurred for normal music because `Muter` skipped requests while the app did not own a mute. This is not a CPU/battery measurement. The service lifecycle logs show multiple `onDestroy` and `onListenerDisconnected` callbacks close together; repeated cleanup left audio unmuted and did not prevent rebind. Current device state after the test: notification access enabled, Muteora process running, Spotify session attached, stream unmuted, volume 8/16. Source was not changed during these validation checks. Raw captures remain local and are not part of the public change set.

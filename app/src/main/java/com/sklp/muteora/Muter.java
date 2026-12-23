@@ -16,7 +16,7 @@ final class Muter {
 
     static synchronized void set(Context c, boolean mute, long eventAt) {
         boolean previous = muted;
-        DebugLog.log(c, "I", "Audio", mute ? "mute_requested" : "unmute_requested",
+        DebugLog.log("I", "Audio", mute ? "mute_requested" : "unmute_requested",
                 "internalBefore=" + previous + " internalAfter=" + mute
                         + elapsed(eventAt, "callbackToMuteRequestMs"));
 
@@ -39,27 +39,30 @@ final class Muter {
 
         long audioCallAt = 0;
         try {
-            logAudioState(c, "operation_before", "", actualBefore);
+            // actualBefore is the state read immediately above; do not query it again
+            // before issuing the latency-sensitive operation.
+            DebugLog.log("I", "Audio", "operation_before",
+                    "internal=" + muted + " streamMuted=" + actualBefore);
             audioCallAt = android.os.SystemClock.elapsedRealtime();
             a.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
         } catch (RuntimeException e) {
             long callDuration = audioCallAt == 0 ? 0 : android.os.SystemClock.elapsedRealtime() - audioCallAt;
-            DebugLog.log(c, "E", "Audio", "operation_failed", "exception=" + e
+            DebugLog.log("E", "Audio", "operation_failed", "exception=" + e
                     + " audioCallDurationMs=" + callDuration
                     + elapsed(eventAt, "callbackToAudioCallFailureMs"));
             logAudioState(c, "operation_after", "callReturned=false audioCallDurationMs=" + callDuration);
             return;
         }
         long callDuration = android.os.SystemClock.elapsedRealtime() - audioCallAt;
-        DebugLog.log(c, "I", "Audio", "stream_adjust_returned",
+        DebugLog.log("I", "Audio", "stream_adjust_returned",
                 "direction=" + (mute ? "mute" : "unmute") + " audioCallDurationMs=" + callDuration
                         + elapsedAt(eventAt, audioCallAt, "callbackToAudioCallStartMs")
                         + elapsed(eventAt, "callbackToAudioCallReturnMs"));
 
         Boolean actualAfter = readStreamMuted(a, c, "after");
         if (actualAfter != null && actualAfter != mute) {
-            DebugLog.log(c, "E", "Audio", "operation_failed",
+            DebugLog.log("E", "Audio", "operation_failed",
                     "reason=stream_state_not_applied requestedMuted=" + mute + " actualMuted=" + actualAfter
                             + " audioCallDurationMs=" + callDuration);
             logAudioState(c, "operation_after", "callReturned=true stateApplied=false audioCallDurationMs=" + callDuration, actualAfter);
@@ -74,7 +77,7 @@ final class Muter {
     /** If the process died while muted, undo it on the next start. */
     static synchronized void recover(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        DebugLog.log(c, "I", "Audio", "recovery_checked", "persistedMute=" + p.getBoolean(KEY_MUTED, false));
+        DebugLog.log("I", "Audio", "recovery_checked", "persistedMute=" + p.getBoolean(KEY_MUTED, false));
         if (p.getBoolean(KEY_MUTED, false)) {
             muted = true;
             set(c, false);
@@ -86,17 +89,16 @@ final class Muter {
     }
 
     private static void logAudioState(Context c, String event, String extra, Boolean knownMuted) {
-        if (!DebugLog.isEnabled(c)) return;
         try {
             AudioManager a = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-            DebugLog.log(c, "I", "Audio", event,
+            DebugLog.log("I", "Audio", event,
                     "internal=" + muted + " streamMuted=" + (knownMuted == null
                             ? a.isStreamMute(AudioManager.STREAM_MUSIC) : knownMuted)
                             + " volume=" + a.getStreamVolume(AudioManager.STREAM_MUSIC)
                             + " maxVolume=" + a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                             + (extra.isEmpty() ? "" : " " + extra));
         } catch (RuntimeException e) {
-            DebugLog.log(c, "E", "Audio", "state_read_failed", "exception=" + e);
+            DebugLog.log("E", "Audio", "state_read_failed", "exception=" + e);
         }
     }
 
@@ -104,7 +106,7 @@ final class Muter {
         try {
             return audio.isStreamMute(AudioManager.STREAM_MUSIC);
         } catch (RuntimeException e) {
-            DebugLog.log(c, "E", "Audio", "state_read_failed", "when=" + when + " exception=" + e);
+            DebugLog.log("E", "Audio", "state_read_failed", "when=" + when + " exception=" + e);
             return null;
         }
     }
