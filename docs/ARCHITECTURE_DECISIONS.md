@@ -53,3 +53,21 @@
 - **Consequence:** Cleanup is idempotent: unregister listeners, detach the controller callback, clear references, and ask `Muter` to restore only if it currently owns a mute. No new lifecycle abstraction or monitoring work was added.
 - **Volume recovery limitation:** Persisted ownership survives process death, but Android's mute bit carries no owner identity. Muteora cannot prove that a muted stream still reflects its own action after the user changes volume/mute state. No additional startup unmute path was introduced; the existing owned-mute recovery needs physical-device validation and cannot guarantee distinguishing user intent.
 - **Validation:** Static review only in this environment. `adb` daemon startup was blocked by `Operation not permitted`; Gradle wrapper startup was blocked by a read-only Gradle cache path. No post-change device or resource measurements are available.
+
+## Permission-based dashboard status and ad episode count
+
+- **Decision:** The dashboard derives Active/Inactive from Android's enabled notification-listener components and checks Muteora's exact `NotificationListenerService` component. The check runs from `MainActivity.onResume()` and does not use a cached connection or preference.
+- **Notification:** The existing channel and ID remain. The title is `Muteora`; content text combines the permission state with concise Spotify playback state. The ad count is secondary. The existing visibility preference is preserved.
+- **Application identity:** The namespace and application ID are both `com.shshahank.muteora`. Android treats this as a new install identity, so prior data and Notification Access permission do not transfer.
+- **Audio behavior:** No global enable preference gates playback decisions. Existing classification, playback-state handling, mute ownership, and recovery remain in `MuteoraListener` and `Muter`.
+- **Counting:** The listener increments only after an ad reaches PLAYING while Muteora owns the stream mute. An early BUFFERING mute does not count; PLAYING can confirm it. A preference-backed per-episode guard suppresses repeated callbacks and service rebind duplicates until normal metadata or a live session replacement starts another episode. No media metadata is persisted for counting.
+- **Status updates:** Listener state is shared with the visible activity through a package-scoped broadcast and persisted status text. There is no polling or extra service. The ongoing notification uses the same preference count and retains the existing channel and visibility setting.
+- **Limitations:** Android's stream mute bit does not identify its owner. Muteora preserves its existing best-effort ownership rule and cannot distinguish a user's separate mute action if the platform state changes in a way not observable to the app.
+
+## Permission status interaction and notification content
+
+- **Decision:** The full Active/Inactive status tile opens Android's Notification Listener settings. On API 30 and newer it targets Muteora's service component in the detail settings intent; older versions open the listener settings list. Returning to the activity refreshes permission state in `onResume()`.
+- **Visual state:** A bullet glyph and status text are green (`#34C759`) only when the exact service component is enabled, and red (`#FF453A`) otherwise. Other icon strokes use neutral grey (`#B0B0B0`).
+- **Corner geometry:** Surfaces use eased cubic corner paths with radius scaled by component role: status 22dp, counter 18dp, settings group 22dp, nested rows 12dp. The same path clips the pressed ripple.
+- **Notification:** The title contains only `Muteora`. The main content combines permission state, Spotify state, and `Ads muted : N`, with bullet separators. No extra channel or service was added.
+- **Scope:** The About card and its app-only links and copy were removed. Developer branding and profile links remain in project documentation.

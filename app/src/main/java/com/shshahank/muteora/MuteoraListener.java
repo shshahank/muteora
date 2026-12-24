@@ -1,4 +1,4 @@
-package com.sklp.muteora;
+package com.shshahank.muteora;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -14,6 +14,7 @@ import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
@@ -26,6 +27,10 @@ import java.util.Locale;
  */
 public class MuteoraListener extends NotificationListenerService {
     static final String KEY_NOTIF = "show_notification";
+    static final String KEY_ADS_MUTED = "ads_muted_count";
+    private static final String KEY_EPISODE_COUNTED = "ad_episode_counted";
+    static final String KEY_STATUS = "dashboard_status";
+    static final String ACTION_STATE = "com.shshahank.muteora.DASHBOARD_STATE";
     private static final String CH = "status";
     private static final String METADATA_KEY_ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT";
     private static final int NID = 1;
@@ -47,10 +52,15 @@ public class MuteoraListener extends NotificationListenerService {
     private ComponentName me;
     private MediaController spotify;
     private String lastKey = "";
-    private String status = "Waiting for Spotify";
+    private String status = "Spotify session: Not connected";
     private long metadataCallbackAt;
     private int contentClass = CONTENT_UNKNOWN;
     private int playbackState = PlaybackState.STATE_NONE;
+    private boolean episodeCounted;
+
+    static void requestRefresh(Context context) {
+        context.sendBroadcast(new Intent(ACTION_STATE).setPackage(context.getPackageName()));
+    }
 
     private final MediaController.Callback cb = new MediaController.Callback() {
         @Override
@@ -76,12 +86,17 @@ public class MuteoraListener extends NotificationListenerService {
             list -> attach(list);
 
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
-            (p, k) -> { if (KEY_NOTIF.equals(k)) postStatus(); };
+            (p, k) -> {
+                if (KEY_NOTIF.equals(k)) postStatus();
+                if (KEY_ADS_MUTED.equals(k)) postStatus();
+                requestRefresh(this);
+            };
 
     @Override
     public void onListenerConnected() {
         DebugLog.log("I", "Service", "listener_connected", "");
         SharedPreferences prefs = getSharedPreferences(Muter.PREFS, MODE_PRIVATE);
+        episodeCounted = prefs.getBoolean(KEY_EPISODE_COUNTED, false);
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener);
         prefs.registerOnSharedPreferenceChangeListener(prefsListener);
         Muter.recover(this);
@@ -176,11 +191,15 @@ public class MuteoraListener extends NotificationListenerService {
             boolean wasAttached = spotify != null;
             detach();
             if (wasAttached) DebugLog.log("I", "Session", "detached", "reason=not_found");
-            setStatus("Waiting for Spotify");
+            setStatus("Spotify session: Not connected");
             return;
         }
         if (spotify != null && spotify.getSessionToken().equals(found.getSessionToken())) return;
         boolean reconnect = spotify != null;
+        if (reconnect) {
+            episodeCounted = false;
+            getSharedPreferences(Muter.PREFS, MODE_PRIVATE).edit().putBoolean(KEY_EPISODE_COUNTED, false).apply();
+        }
         DebugLog.log("I", "Session", "discovered", "package=" + found.getPackageName());
         if (spotify != null) {
             spotify.unregisterCallback(cb);
@@ -191,6 +210,7 @@ public class MuteoraListener extends NotificationListenerService {
         lastKey = "";
         spotify = found;
         spotify.registerCallback(cb);
+        setStatus("Spotify status: Waiting for playback");
         DebugLog.log("I", "Session", reconnect ? "reconnected" : "attached", "package=" + found.getPackageName());
         metadataCallbackAt = SystemClock.elapsedRealtime();
         DebugLog.log("I", "Metadata", "initial_snapshot", "metadata=" + (spotify.getMetadata() != null));
@@ -216,6 +236,7 @@ public class MuteoraListener extends NotificationListenerService {
         return false;
     }
 
+    @android.annotation.SuppressLint("WrongConstant") // ADVERTISEMENT is Spotify's observed custom long metadata key.
     private void evaluate(MediaMetadata m) {
         if (m == null) {
             DebugLog.log("W", "Metadata", "ignored", "reason=null_metadata");
@@ -270,7 +291,13 @@ public class MuteoraListener extends NotificationListenerService {
         } else {
             applyPlaybackDecision("metadata", metadataCallbackAt);
         }
-        setStatus(ad ? "Ad playing - muted" : "Spotify playing");
+        recordSuccessfulAdEpisode();
+        if (!ad) {
+            episodeCounted = false;
+            getSharedPreferences(Muter.PREFS, MODE_PRIVATE).edit().putBoolean(KEY_EPISODE_COUNTED, false).apply();
+        }
+        setStatus(ad ? (Muter.isMutedByApp(this) ? "Spotify status: Advertisement muted" : "Spotify status: Advertisement detected")
+                : (playbackState == PlaybackState.STATE_PLAYING ? "Spotify status: Playing music" : "Spotify status: Waiting for playback"));
     }
 
     private void handlePlaybackState(PlaybackState state, long callbackAt) {
@@ -285,6 +312,11 @@ public class MuteoraListener extends NotificationListenerService {
                     "previous=" + playbackName(previous) + " action=mute");
         }
         applyPlaybackDecision("playback_state", callbackAt);
+        recordSuccessfulAdEpisode();
+        if (contentClass == CONTENT_AD) setStatus(Muter.isMutedByApp(this) ? "Spotify status: Advertisement muted" : "Spotify status: Advertisement detected");
+        else if (contentClass == CONTENT_NORMAL) setStatus(playbackState == PlaybackState.STATE_PLAYING
+                ? "Spotify status: Playing music" : "Spotify status: Waiting for playback");
+        else setStatus("Spotify status: Waiting for playback");
     }
 
     private void applyPlaybackDecision(String source, long callbackAt) {
@@ -321,7 +353,18 @@ public class MuteoraListener extends NotificationListenerService {
                 "source=" + source + " reason=" + reason + " content=" + contentName(contentClass)
                         + " state=" + playbackName(playbackState)
                         + " action=" + (mute == null ? "none" : mute ? "mute" : "unmute"));
-        if (mute != null) Muter.set(this, mute, callbackAt);
+        if (mute != null) {
+            Muter.set(this, mute, callbackAt);
+        }
+    }
+
+    private void recordSuccessfulAdEpisode() {
+        if (contentClass != CONTENT_AD || playbackState != PlaybackState.STATE_PLAYING
+                || episodeCounted || !Muter.isMutedByApp(this)) return;
+        episodeCounted = true;
+        SharedPreferences prefs = getSharedPreferences(Muter.PREFS, MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_EPISODE_COUNTED, true)
+                .putInt(KEY_ADS_MUTED, prefs.getInt(KEY_ADS_MUTED, 0) + 1).apply();
     }
 
     private static String contentName(int content) {
@@ -353,32 +396,67 @@ public class MuteoraListener extends NotificationListenerService {
     private void setStatus(String s) {
         if (s.equals(status)) return;
         status = s;
+        getSharedPreferences(Muter.PREFS, MODE_PRIVATE).edit().putString(KEY_STATUS, s).apply();
         postStatus();
+        requestRefresh(this);
+    }
+
+    private void postStatus() {
+        refreshNotification(this, hasListenerAccess(this));
+    }
+
+    static boolean hasListenerAccess(Context context) {
+        String enabled = Settings.Secure.getString(context.getContentResolver(),
+                "enabled_notification_listeners");
+        if (enabled == null || enabled.isEmpty()) return false;
+        ComponentName expected = new ComponentName(context, MuteoraListener.class);
+        for (String value : enabled.split(":")) {
+            ComponentName component = ComponentName.unflattenFromString(value);
+            if (expected.equals(component)) return true;
+        }
+        return false;
     }
 
     @SuppressWarnings("deprecation")
-    private void postStatus() {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        boolean show = getSharedPreferences(Muter.PREFS, MODE_PRIVATE).getBoolean(KEY_NOTIF, true);
-        if (!show) { nm.cancel(NID); return; }
+    static void refreshNotification(Context context, boolean accessGranted) {
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        SharedPreferences p = context.getSharedPreferences(Muter.PREFS, Context.MODE_PRIVATE);
+        boolean show = p.getBoolean(KEY_NOTIF, true);
+        if (!show || (Build.VERSION.SDK_INT >= 33
+                && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+            nm.cancel(NID);
+            return;
+        }
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel(CH, "Muteora status", NotificationManager.IMPORTANCE_LOW));
-            b = new Notification.Builder(this, CH);
+            b = new Notification.Builder(context, CH);
         } else {
-            b = new Notification.Builder(this).setPriority(Notification.PRIORITY_LOW);
+            b = new Notification.Builder(context).setPriority(Notification.PRIORITY_LOW);
         }
-        PendingIntent pi = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class),
+        PendingIntent pi = PendingIntent.getActivity(context, 0,
+                new Intent(context, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         b.setContentTitle("Muteora")
-                .setContentText(status)
+                .setContentText(notificationStatus(accessGranted,
+                        p.getString(KEY_STATUS, "")) + " • Ads muted : " + p.getInt(KEY_ADS_MUTED, 0))
                 .setSmallIcon(R.drawable.ic_stat_block)
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false);
         nm.notify(NID, b.build());
+    }
+
+    private static String notificationStatus(boolean accessGranted, String status) {
+        if (!accessGranted) return "Inactive • Notification access required";
+        String spotify;
+        if (status.contains("Advertisement")) spotify = "Advertisement";
+        else if (status.contains("Playing music")) spotify = "Playing";
+        else if (status.contains("Waiting for playback") || status.contains("Not connected")) spotify = "Waiting";
+        else spotify = "Checking Spotify";
+        return "Active • Spotify : " + spotify;
     }
 }

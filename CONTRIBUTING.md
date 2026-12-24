@@ -18,14 +18,14 @@ Thanks for helping! Muteora is deliberately small, so the best contributions are
 ## Development setup
 
 ```bash
-git clone https://github.com/your-github-username/Muteora.git
-cd Muteora
+git clone https://github.com/shshahank/muteora.git
+cd muteora
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Requires JDK 17+ and Android SDK platform 37.1 / build-tools 37.0.0 (or adjust `compileSdk` locally, but do not commit that change unless needed).
+Requires JDK 17+ and the Android SDK components configured in `app/build.gradle.kts`.
 
 Read [docs/TECHNICAL.md](docs/TECHNICAL.md) first; it explains the design and the debugging commands.
 

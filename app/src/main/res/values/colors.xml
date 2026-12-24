@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#121212</color>
-    <color name="accent">#E53935</color>
+    <color name="bg">#000000</color>
+    <color name="surface">#1A1A1A</color>
+    <color name="surface_row">#161619</color>
+    <color name="primary_text">#FFFFFF</color>
+    <color name="secondary_text">#B0B0B0</color>
+    <color name="accent">#E0E0E0</color>
+    <color name="active_status">#34C759</color>
+    <color name="inactive_status">#FF453A</color>
 </resources>

@@ -11,18 +11,18 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.sklp.muteora"
+    namespace = "com.shshahank.muteora"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.sklp.muteora"
+        applicationId = "com.shshahank.muteora"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {

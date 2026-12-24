@@ -1,0 +1,22 @@
+<resources>
+    <string name="dashboard_caption">Spotify ad detection</string>
+    <string name="notification_access_label">NOTIFICATION ACCESS</string>
+    <string name="active">Active</string>
+    <string name="inactive">Inactive</string>
+    <string name="notification_access_status_description">Notification access, %1$s. Tap to open settings.</string>
+    <string name="checking_spotify">Checking Spotify</string>
+    <string name="notification_access_required">Notification access required</string>
+    <string name="spotify_playing">Spotify : Playing</string>
+    <string name="spotify_waiting">Spotify : Waiting</string>
+    <string name="spotify_advertisement">Spotify : Advertisement</string>
+    <string name="ad_detection">Ad detection</string>
+    <string name="ads_muted">ADS MUTED</string>
+    <string name="successful_ad_episodes">successful ad episodes</string>
+    <string name="settings">Settings</string>
+    <string name="notification_visibility">Show status notification</string>
+    <string name="notification_visibility_description">Spotify status and ad count</string>
+    <string name="notification_access">Notification access</string>
+    <string name="notification_access_settings_summary">Required to check Spotify playback</string>
+    <string name="battery_settings">Battery settings</string>
+    <string name="battery_settings_summary">Manage background restrictions</string>
+</resources>

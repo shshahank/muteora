@@ -1,4 +1,4 @@
-package com.sklp.muteora;
+package com.shshahank.muteora;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -9,6 +9,10 @@ final class Muter {
     static final String PREFS = "muteora";
     private static final String KEY_MUTED = "muted_by_app";
     private static boolean muted = false;
+
+    static synchronized boolean isMutedByApp(Context c) {
+        return muted || c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUTED, false);
+    }
 
     static synchronized void set(Context c, boolean mute) {
         set(c, mute, 0);

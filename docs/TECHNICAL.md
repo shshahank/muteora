@@ -156,7 +156,7 @@ Once detection worked, the app was reworked for battery, looks and portability.
 
 **Renaming**
 
-For publication the project was renamed **Muteora** and moved from the placeholder package `com.example.admute` to `com.sklp.muteora`. Version numbering was reset to `1.0.0`.
+For publication the project was renamed **Muteora** and moved from the placeholder package `com.example.admute` to `com.shshahank.muteora`. Version numbering was reset to `1.0.0`. The source namespace and Android `applicationId` now both use `com.shshahank.muteora`; Android treats this as a new application identity, so prior app data and Notification Access permission do not transfer.
 
 ## 8. Final architecture
 
@@ -243,7 +243,7 @@ adb shell dumpsys notification | grep -i muteora
 
 # Install / uninstall
 adb install -r releases/Muteora-v1.0.0.apk
-adb uninstall com.sklp.muteora
+adb uninstall com.shshahank.muteora
 ```
 
 If ads are not detected on another device or language, the `metadata: ... description=` line from the first command is exactly what is needed to extend the detection rules. Please include it in your issue.

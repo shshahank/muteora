@@ -61,3 +61,25 @@ Physical-device checks were run on RMX2061 / Android 11 (API 30), with Spotify p
 | Reconnect while an ad is still playing after disabling Muteora Notification access | Not tested | Reconnect cycles were performed during normal music. No ad was active during those access reconnect cycles. |
 
 The filtered capture contains frequent Spotify playback callbacks, including repeated BUFFERING and PLAYING notifications. The listener handled these events; no repeated mute API calls occurred for normal music because `Muter` skipped requests while the app did not own a mute. This is not a CPU/battery measurement. The service lifecycle logs show multiple `onDestroy` and `onListenerDisconnected` callbacks close together; repeated cleanup left audio unmuted and did not prevent rebind. Current device state after the test: notification access enabled, Muteora process running, Spotify session attached, stream unmuted, volume 8/16. Source was not changed during these validation checks. Raw captures remain local and are not part of the public change set.
+
+## Current dashboard, notification, and package identity
+
+The Java Views dashboard shows Active only when Android lists Muteora's exact enabled `NotificationListenerService` component; otherwise it shows Inactive. The status tile is fully clickable and opens the app-specific listener page where supported, with a generic settings fallback. The activity refreshes state on every `onResume()`. Its dot is green when granted and red when not granted. The listener has no master enable preference or gate on playback decisions. The independent status-notification visibility preference remains.
+
+The existing ongoing notification keeps its channel and ID, uses only `Muteora` as its title, and shows permission, concise Spotify state, and ad count in its main content. Notification text is generated without track details. The About section has been removed from the app.
+
+Both namespace and application ID are `com.shshahank.muteora`. This is a new Android identity, so existing preferences and Notification Access permission do not transfer. The persistent ad count and episode guard implementation are unchanged.
+
+## Package and permission validation (2026-12-23)
+
+Installed and launched the debug APK on the Realme RMX2061 (Android 11 / API 30). Android listed `com.shshahank.muteora` as the installed package. Using Android's notification shell command, granted access, returned to the activity, revoked access, returned again, then granted access again. Accessibility hierarchy values showed Active → Inactive → Active, and the Spotify caption appeared when access was granted.
+
+The active notification dump showed title `Muteora`, content `Active · Spotify: Playing`, and the secondary count. During this session Spotify published an advertisement; Muteora observed AD BUFFERING/PLAYING, the stored ad count reached 1, and normal playback later restored the unmuted stream. Repeated callbacks did not raise the count above 1. After force-stopping and relaunching the app process, the stored count remained 1. ADB logs contained no Muteora crash.
+
+The notification visibility switch was not verified on device. Crash recovery after a forced crash was not tested. No screenshot was captured.
+
+## Permission tile and notification refinement validation (2026-12-24)
+
+Installed the updated debug APK on the same RMX2061 / Android 11 device. Tapping the status tile opened `Settings$NotificationAccessDetailsActivity` directly. Revoking access and returning caused the ongoing notification content to show `Inactive • Notification access required • Ads muted : 11`; restoring access and returning showed `Active • Spotify : Playing • Ads muted : 11`. In both states the notification title was exactly `Muteora`. The app's state glyph and text use green when granted and red when access is missing. The About UI and its strings/click handlers are absent from the source.
+
+No screenshot was captured. The notification visibility switch and forced-crash recovery were not retested in this refinement pass. UI hierarchy collection returned `ERROR: could not get idle state`; the attempted touch did not change the visibility preference, so that control remains unverified on device.
