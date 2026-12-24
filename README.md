@@ -10,7 +10,7 @@
   <a href="https://github.com/shshahank/muteora/actions/workflows/build.yml"><img src="https://github.com/shshahank/muteora/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 6.0 and newer">
-  <a href="https://github.com/shshahank/muteora/releases/latest"><img src="https://img.shields.io/github/downloads/shshahank/muteora/latest/Muteora.apk?label=APK%20downloads" alt="APK downloads"></a>
+  <a href="https://github.com/shshahank/muteora/releases/latest"><img src="https://img.shields.io/github/downloads/shshahank/muteora/latest/Muteora.apk?label=APK%20downloads&refresh=1" alt="APK downloads"></a>
 </p>
 
 Muteora is a lightweight Android app that observes Spotify media sessions and mutes the device's media stream during detected advertisements. It does not block, skip, or modify ads. Spotify and Muteora need Android Notification access for the existing media-session detection path. Minimum supported version is Android 6.0 (API 23).
